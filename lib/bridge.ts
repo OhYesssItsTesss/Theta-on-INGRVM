@@ -85,6 +85,28 @@ async function doPull(): Promise<BridgeResult> {
   const { data: dbSongs } = await admin().from("songs").select("id,title,artist");
   (dbSongs ?? []).forEach((s) => songs.set(s.id, s));
 
+  // plays requested from the public page: book each on the mesh (a few per pull, recent only)
+  try {
+    const since = new Date(Date.now() - 2 * 60_000).toISOString();
+    const { data: reqs } = await admin().from("play_requests").select("id,song_id")
+      .eq("status", "pending").gte("created_at", since).order("id").limit(3);
+    for (const r of reqs ?? []) {
+      try {
+        const res = await mesh(LAPTOP, "/stream", { method: "POST", body: JSON.stringify({ song_id: r.song_id }) }, 8000);
+        const body = await res.json();
+        await admin().from("play_requests").update(res.ok
+          ? { status: "paid", play_id: body.play_id }
+          : { status: "failed", error: String(body?.detail ?? res.status) }).eq("id", r.id);
+      } catch (e) {
+        await admin().from("play_requests").update({ status: "failed", error: (e as Error).message }).eq("id", r.id);
+      }
+    }
+    // anything older than 2 minutes is dropped, so a flood can't replay later
+    await admin().from("play_requests").update({ status: "expired" }).eq("status", "pending").lt("created_at", since);
+  } catch (e) {
+    out.errors.push(`play requests: ${(e as Error).message}`);
+  }
+
   // ledgers from every neuron we have a token for
   for (const n of NEURONS) {
     try {

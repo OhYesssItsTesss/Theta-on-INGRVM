@@ -68,7 +68,10 @@ function App() {
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "transactions" }, (p) => {
         const row = p.new as Tx;
         setTxs((prev) => [row, ...prev.filter((x) => x.signature !== row.signature)].slice(0, 40));
-        if (row.kind === "stream") setStreams((prev) => [row, ...prev.filter((x) => x.signature !== row.signature)]);
+        if (row.kind === "stream") {
+          setStreams((prev) => [row, ...prev.filter((x) => x.signature !== row.signature)]);
+          if (VIEW_ONLY) setPaying(false);
+        }
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "accounts" }, (p) => {
         const row = p.new as Account;
@@ -124,7 +127,15 @@ function App() {
     setPlayErr("");
     // start the audio straight away (this click is the user gesture browsers need)
     setTimeout(() => audio.current?.play().catch(() => {}), 0);
-    if (VIEW_ONLY) return;
+    if (VIEW_ONLY) {
+      // the public page can't reach the mesh: it asks the stage console to book the play
+      setPaying(true);
+      setSplits(null);
+      const { error } = await sb.from("play_requests").insert({ song_id: s.id });
+      if (error) { setPlayErr(error.message); setPaying(false); return; }
+      setTimeout(() => setPaying(false), 10000);
+      return;
+    }
     setPaying(true);
     try {
       const r = await fetch("/api/play", { method: "POST", body: JSON.stringify({ song_id: s.id }) });
@@ -175,7 +186,7 @@ function App() {
               const st = stats.get(s.id);
               const active = song?.id === s.id;
               return (
-                <button key={s.id} onClick={() => play(s)} disabled={paying && !VIEW_ONLY}
+                <button key={s.id} onClick={() => play(s)} disabled={paying}
                   className={`w-full text-left grid grid-cols-[2rem_1fr_8rem_5rem_6rem] gap-3 items-center px-3 py-3 rounded-xl hover:bg-neutral-800/70 transition ${active ? "bg-neutral-800/60" : ""}`}>
                   <span className={active ? "text-violet-400" : "text-neutral-500"}>{active ? "▶" : i + 1}</span>
                   <span className="flex items-center gap-3 min-w-0">
@@ -233,8 +244,8 @@ function App() {
             {playErr ? <span className="text-red-300">{playErr}</span>
               : paying ? <span className="text-violet-300">Paying the network…</span>
               : splits ? <span className="text-emerald-300">Last play paid {splits.map((s) => `+${fmt(s.dopa)} ${s.to === "creator" ? song?.artist : s.to}`).join(" · ")}</span>
-              : VIEW_ONLY && lastStream ? <span className="text-neutral-400">Last play on stage {ago(lastStream.created_at)}</span>
-              : <span className="text-neutral-500">{VIEW_ONLY ? "Listening here is a free preview" : "Click a song to play it · 10 DOPA a play"}</span>}
+              : VIEW_ONLY && lastStream ? <span className="text-emerald-300">Last play {ago(lastStream.created_at)}: +7 {lastStream.to_address === song?.artist ? song?.artist : "artist"} · +3 hosts</span>
+              : <span className="text-neutral-500">Click a song to play it · every play pays 10 DOPA</span>}
           </div>
         </div>
       </footer>
@@ -300,10 +311,10 @@ function LiveBadge() {
 function WatchCard() {
   return (
     <section className="rounded-2xl bg-neutral-900/60 border border-neutral-800 p-5">
-      <h2 className="font-black text-lg">Watching live</h2>
+      <h2 className="font-black text-lg">Play from your phone</h2>
       <p className="text-sm text-neutral-300 mt-2">
-        This page follows the stage. When a song is played there, the payment shows up here within seconds.
-        The phone on stage is a neuron too: it runs part of the AI model and earns DOPA for it, right here on the ledger.
+        Tap a song. Your play is sent to the network on stage, the mesh pays the artist and the hosts, and the payment shows up
+        here for everyone within seconds. The phone on stage is a neuron too: it runs part of the AI model and earns DOPA for it.
       </p>
     </section>
   );
