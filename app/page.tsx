@@ -303,7 +303,7 @@ function WatchCard() {
       <h2 className="font-black text-lg">Watching live</h2>
       <p className="text-sm text-neutral-300 mt-2">
         This page follows the stage. When a song is played there, the payment shows up here within seconds.
-        Want to earn DOPA yourself? Scan the <b>join</b> QR on stage: your phone becomes a neuron and runs part of the AI model.
+        The phone on stage is a neuron too: it runs part of the AI model and earns DOPA for it, right here on the ledger.
       </p>
     </section>
   );
